@@ -26,6 +26,9 @@ import dev.tapframe.render.Face
 import dev.tapframe.render.PhotoPipeline
 import dev.tapframe.render.PreviewLook
 import dev.tapframe.render.Settings
+import dev.tapframe.render.FrameSim
+import dev.tapframe.render.TextItem
+import dev.tapframe.render.TextOverlay
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Screens of the photo flow. */
-enum class Screen { HOME, CROP, EXAM, RESULT, SETTINGS, CALIBRATE, ADVANCED, MODELS }
+enum class Screen { HOME, CROP, EXAM, RESULT, SETTINGS, CALIBRATE, ADVANCED, MODELS, TEXT }
 
 /**
  * App state: the chosen photo (rotated source, crop, faces, style ranking), the tuning exam,
@@ -236,7 +239,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .putFloat("look.brightness", newLook.brightness).putFloat("look.contrast", newLook.contrast)
             .putFloat("look.saturation", newLook.saturation).putFloat("look.warmth", newLook.warmth)
             .putFloat("look.tint", newLook.tint).apply()
-        previews.clear()
+        replaceTexts(texts) // re-tints the text overlay; also clears previews
     }
 
     /** A stored (uncalibrated) preview bitmap shown with the current look. */
@@ -253,6 +256,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Screen.CROP, Screen.SETTINGS -> Screen.HOME
             Screen.CALIBRATE, Screen.MODELS -> Screen.SETTINGS
             Screen.ADVANCED -> advancedReturn
+            Screen.TEXT -> textReturn
             Screen.EXAM -> Screen.CROP
             Screen.RESULT -> Screen.EXAM.also { restartExam() }
         }
@@ -276,6 +280,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (bmp == null) return@launch
             original = bmp
             quarterTurns = 0
+            replaceTexts(emptyList())
             source = bmp
             screen = Screen.CROP
         }
@@ -371,7 +376,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val bmp = withContext(Dispatchers.Default) {
                 Bitmap.createBitmap(
-                    currentLook.apply(PhotoPipeline.simulatedPortrait(codesFor(settings))),
+                    currentLook.apply(PhotoPipeline.simulatedPortrait(withText(codesFor(settings)))),
                     PhotoPipeline.PORTRAIT_W, PhotoPipeline.PORTRAIT_H, Bitmap.Config.ARGB_8888,
                 )
             }
@@ -421,7 +426,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var advancedRendering by mutableStateOf(false)
         private set
     private var advancedReturn = Screen.CROP
-    private val advancedRequests = MutableStateFlow<Settings?>(null)
+    /** Settings to render, with the text layer at the time (a new layer re-renders the same settings). */
+    private val advancedRequests = MutableStateFlow<Pair<Settings, ByteArray?>?>(null)
 
     /** The fitted photo before any processing, for press-and-hold comparison. */
     val originalPreview: Bitmap? get() = fitted?.let { f ->
@@ -432,18 +438,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // One renderer: always works on the newest settings and skips the ones it couldn't get to,
         // so dragging a slider never queues up stale renders.
         viewModelScope.launch {
-            advancedRequests.filterNotNull().conflate().collect { s ->
+            advancedRequests.filterNotNull().conflate().collect { request ->
+                val (s, layer) = request
                 advancedRendering = true
                 val currentLook = look
                 val started = System.currentTimeMillis()
                 val bmp = withContext(Dispatchers.Default) {
                     Bitmap.createBitmap(
-                        currentLook.apply(PhotoPipeline.simulatedPortrait(renderCodes(s))),
+                        currentLook.apply(PhotoPipeline.simulatedPortrait(TextOverlay.stamp(renderCodes(s), layer))),
                         PhotoPipeline.PORTRAIT_W, PhotoPipeline.PORTRAIT_H, Bitmap.Config.ARGB_8888,
                     )
                 }
                 android.util.Log.d("TapFrame", "advanced render ${System.currentTimeMillis() - started} ms")
-                if (advancedRequests.value == s) advancedRendering = false
+                if (advancedRequests.value === request) advancedRendering = false
                 advancedPreview = bmp
             }
         }
@@ -460,7 +467,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateAdvanced(s: Settings) {
         advanced = s
-        advancedRequests.value = s
+        advancedRequests.value = s to textLayer
     }
 
     /**
@@ -488,12 +495,83 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val settings = advanced ?: return
         val type = currentType
         viewModelScope.launch {
-            val c = withContext(Dispatchers.Default) { renderCodes(settings) }
+            val c = withContext(Dispatchers.Default) { withText(renderCodes(settings)) }
             val packed = Frame.packPixels(c)
-            val label = "${type.label} · manual · ${settings.method.label}"
+            val label = "${type.label} · manual · ${settings.method.label}" + textLabel()
             sender.arm("advanced ${describe(settings)}", label, packed) { record(packed, c, label) }
         }
     }
+
+    // ---- Text --------------------------------------------------------------------------------
+
+    /** Captions on the current photo (portrait coordinates); cleared when a new photo is picked. */
+    var texts by mutableStateOf<List<TextItem>>(emptyList())
+        private set
+    /** [texts] rasterized at panel resolution (see [TextRaster.render]). */
+    @Volatile private var textLayer: ByteArray? = null
+    /** [textLayer] in the simulated ink colors (transparent elsewhere), drawn over the editor's photo. */
+    var textOverlay by mutableStateOf<Bitmap?>(null)
+        private set
+    /** The photo without text, as the frame will show it, behind the text editor. */
+    var textBackground by mutableStateOf<Bitmap?>(null)
+        private set
+    private var textReturn = Screen.RESULT
+    private var nextTextId = 1L
+
+    /** Opens the text editor over [base]'s rendering; back returns to [from]. */
+    fun openText(base: Settings, from: Screen = screen) {
+        if (fitted == null) return
+        textReturn = from
+        textBackground = null
+        val currentLook = look
+        viewModelScope.launch {
+            textBackground = withContext(Dispatchers.Default) {
+                Bitmap.createBitmap(
+                    currentLook.apply(PhotoPipeline.simulatedPortrait(if (base == advanced) renderCodes(base) else codesFor(base))),
+                    PhotoPipeline.PORTRAIT_W, PhotoPipeline.PORTRAIT_H, Bitmap.Config.ARGB_8888,
+                )
+            }
+        }
+        screen = Screen.TEXT
+    }
+
+    /** Adds a new caption and returns it. */
+    fun addText(): TextItem = TextItem(nextTextId++).also { replaceTexts(texts + it) }
+
+    fun updateText(item: TextItem) = replaceTexts(texts.map { if (it.id == item.id) item else it })
+
+    fun removeText(id: Long) = replaceTexts(texts.filterNot { it.id == id })
+
+    private fun replaceTexts(list: List<TextItem>) {
+        texts = list
+        val layer = TextRaster.render(list)
+        textLayer = layer
+        textOverlay = layer?.let { l ->
+            val px = IntArray(l.size) { i -> if (l[i] == TextOverlay.NONE) 0 else inkPreview[l[i].toInt()] }
+            Bitmap.createBitmap(px, PhotoPipeline.PORTRAIT_W, PhotoPipeline.PORTRAIT_H, Bitmap.Config.ARGB_8888)
+        }
+        previews.clear()
+        advanced?.let { advancedRequests.value = it to layer }
+    }
+
+    /** Each ink's simulated color with the current preview look, opaque ARGB, by code. */
+    private val inkPreview: IntArray get() {
+        val currentLook = look
+        if (inkPreviewLook != currentLook) {
+            inkPreviewCache = IntArray(16) { code ->
+                val solid = FrameSim.simulate(ByteArray(9) { code.toByte() }, 3, 3)[4] or (0xFF shl 24)
+                currentLook.apply(intArrayOf(solid))[0] or (0xFF shl 24)
+            }
+            inkPreviewLook = currentLook
+        }
+        return inkPreviewCache
+    }
+    private var inkPreviewLook: PreviewLook? = null
+    private var inkPreviewCache = IntArray(16)
+
+    private fun withText(c: ByteArray): ByteArray = TextOverlay.stamp(c, textLayer)
+
+    private fun textLabel() = if (texts.any { it.text.isNotBlank() }) " · text" else ""
 
     // ---- Sending -----------------------------------------------------------------------------
 
@@ -502,9 +580,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val settings = exam?.current ?: return
         val type = currentType
         viewModelScope.launch {
-            val c = withContext(Dispatchers.Default) { codesFor(settings) }
+            val c = withContext(Dispatchers.Default) { withText(codesFor(settings)) }
             val packed = Frame.packPixels(c)
-            val label = "${type.label} · ${settings.tone.label} · ${settings.method.label}"
+            val label = "${type.label} · ${settings.tone.label} · ${settings.method.label}" + textLabel()
             sender.arm("photo ${type.name} ${describe(settings)}", label, packed) { record(packed, c, label) }
         }
     }
@@ -514,9 +592,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (fitted == null) return
         val settings = profiles.get(ranking.first())
         viewModelScope.launch {
-            val c = withContext(Dispatchers.Default) { codesFor(settings) }
+            val c = withContext(Dispatchers.Default) { withText(codesFor(settings)) }
             val packed = Frame.packPixels(c)
-            val label = "${ranking.first().label} · ${settings.tone.label} · ${settings.method.label}"
+            val label = "${ranking.first().label} · ${settings.tone.label} · ${settings.method.label}" + textLabel()
             sender.arm("quick ${describe(settings)}", label, packed) { record(packed, c, label) }
         }
     }

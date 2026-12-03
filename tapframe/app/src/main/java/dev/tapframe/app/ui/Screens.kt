@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -110,7 +111,7 @@ import dev.tapframe.render.Settings
 import java.text.DateFormat
 import java.util.Date
 
-private const val CARD_ASPECT = PhotoPipeline.PORTRAIT_W.toFloat() / PhotoPipeline.PORTRAIT_H
+internal const val CARD_ASPECT = PhotoPipeline.PORTRAIT_W.toFloat() / PhotoPipeline.PORTRAIT_H
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,6 +136,7 @@ fun TapFrameApp(
         Screen.CALIBRATE -> "Match preview to frame"
         Screen.ADVANCED -> "Edit manually"
         Screen.MODELS -> "AI styles"
+        Screen.TEXT -> "Add text"
     }
     Scaffold(
         topBar = {
@@ -166,6 +168,7 @@ fun TapFrameApp(
                 Screen.CALIBRATE -> CalibrationScreen(vm)
                 Screen.ADVANCED -> AdvancedScreen(vm)
                 Screen.MODELS -> ModelsScreen(vm, onImportModels)
+                Screen.TEXT -> TextScreen(vm)
             }
             vm.busyMessage?.let { Busy(it) }
         }
@@ -251,7 +254,7 @@ private fun Notice(text: String) {
 
 /** A bitmap drawn without smoothing when enlarged, so dither dots stay crisp. */
 @Composable
-private fun Picture(bmp: Bitmap, modifier: Modifier) {
+internal fun Picture(bmp: Bitmap, modifier: Modifier) {
     Image(bmp.asImageBitmap(), null, modifier, contentScale = ContentScale.Fit, filterQuality = FilterQuality.None)
 }
 
@@ -474,11 +477,18 @@ private fun ResultScreen(vm: AppViewModel) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = vm::editManually, Modifier.fillMaxWidth()) {
-            Icon(Icons.Filled.Tune, null); Spacer(Modifier.width(8.dp)); Text("Fine-tune manually")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalButton(onClick = vm::editManually, Modifier.weight(1f)) {
+                Icon(Icons.Filled.Tune, null); Spacer(Modifier.width(8.dp)); Text("Fine-tune")
+            }
+            FilledTonalButton(onClick = { vm.openText(result) }, Modifier.weight(1f)) {
+                Icon(Icons.Filled.TextFields, null); Spacer(Modifier.width(8.dp)); Text(textButtonLabel(vm))
+            }
         }
     }
 }
+
+private fun textButtonLabel(vm: AppViewModel) = if (vm.texts.isEmpty()) "Add text" else "Edit text"
 
 // ---- Settings --------------------------------------------------------------------------------
 
@@ -639,15 +649,20 @@ private fun AdvancedScreen(vm: AppViewModel) {
             )
             Spacer(Modifier.height(8.dp))
         }
-        Button(onClick = vm::sendAdvanced, Modifier.fillMaxWidth().padding(16.dp)) {
-            Icon(Icons.Filled.Send, null); Spacer(Modifier.width(8.dp)); Text("Send to frame")
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalButton(onClick = { vm.openText(s) }, Modifier.weight(1f)) {
+                Icon(Icons.Filled.TextFields, null); Spacer(Modifier.width(8.dp)); Text(textButtonLabel(vm))
+            }
+            Button(onClick = vm::sendAdvanced, Modifier.weight(1f)) {
+                Icon(Icons.Filled.Send, null); Spacer(Modifier.width(8.dp)); Text("Send")
+            }
         }
     }
     LaunchedEffect(s) { savedNote = false }
 }
 
 @Composable
-private fun <T> ChipRow(label: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> ChipRow(label: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
     Text(label, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (name, value) -> FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(name) }) }
@@ -655,7 +670,7 @@ private fun <T> ChipRow(label: String, options: List<Pair<String, T>>, selected:
 }
 
 @Composable
-private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, format: String, onChange: (Float) -> Unit) {
+internal fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, format: String, onChange: (Float) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.titleSmall)
