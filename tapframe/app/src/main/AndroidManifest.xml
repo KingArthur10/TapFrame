@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Deliberately no INTERNET permission: this app cannot reach the network. -->
+<!--
+  INTERNET is used only for optional AI style downloads (Settings -> AI styles), started by the user,
+  for files listed in ai/Catalog.kt and verified by SHA-256. Nothing is uploaded; photos never leave
+  the phone. Cleartext HTTP is not allowed.
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.nfc" android:required="true" />
 
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="TapFrame"

@@ -15,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.provider.OpenableColumns
 import dev.tapframe.ai.Catalog
+import dev.tapframe.ai.ModelDownloads
 import dev.tapframe.ai.ModelStore
 import dev.tapframe.ai.Stylizer
 import dev.tapframe.exam.Exam
@@ -30,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -87,6 +89,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openModels() { screen = Screen.MODELS }
 
+    // In-app downloads (Android's DownloadManager); see ModelDownloads.
+    private val downloads = ModelDownloads(app, models)
+    /** Status of downloads in progress (and just finished), by file name. */
+    val downloadStatus = mutableStateMapOf<String, ModelDownloads.Status>()
+    private var polling = false
+
+    /** Downloads every missing file of [pack]. */
+    fun downloadPack(pack: Catalog.Pack) {
+        pack.files.filterNot(models::has).forEach(downloads::start)
+        pollDownloads()
+    }
+
+    fun download(file: Catalog.File) {
+        downloads.start(file)
+        pollDownloads()
+    }
+
+    fun cancelDownloads(pack: Catalog.Pack) {
+        pack.files.filter(downloads::isPending).forEach { downloads.cancel(it); downloadStatus.remove(it.name) }
+    }
+
+    /** Watches pending downloads once a second and imports each as it finishes. */
+    private fun pollDownloads() {
+        if (polling || downloads.pending().isEmpty()) return
+        polling = true
+        viewModelScope.launch {
+            val messages = mutableListOf<String>()
+            while (downloads.pending().isNotEmpty()) {
+                val status = withContext(Dispatchers.IO) {
+                    downloads.poll { result ->
+                        messages += when (result) {
+                            is ModelStore.Imported.Added -> "Downloaded ${result.file.name}"
+                            is ModelStore.Imported.AlreadyThere -> "Already have ${result.file.name}"
+                            is ModelStore.Imported.Unknown -> "${result.name} didn't match its published fingerprint and was deleted"
+                            is ModelStore.Imported.Failed -> "Couldn't download ${result.name}: ${result.reason}"
+                        }
+                    }
+                }
+                status.forEach { (name, s) -> downloadStatus[name] = s }
+                if (status.values.any { it !is ModelDownloads.Status.Running }) {
+                    importStatus = messages.joinToString("\n")
+                    refreshStyles()
+                }
+                delay(1000)
+            }
+            polling = false
+        }
+    }
     /** Imports picked files (blocking work on IO); unknown files are reported, not kept. */
     fun importModels(uris: List<Uri>) {
         if (uris.isEmpty() || importing) return
@@ -115,6 +165,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             refreshStyles()
         }
+    }
+
+    init {
+        pollDownloads() // downloads started before the app was closed
     }
 
     fun deletePack(pack: Catalog.Pack) {

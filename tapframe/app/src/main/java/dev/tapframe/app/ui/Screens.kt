@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Nfc
@@ -92,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.tapframe.ai.Catalog
+import dev.tapframe.ai.ModelDownloads
 import dev.tapframe.app.AppViewModel
 import dev.tapframe.app.HistoryItem
 import dev.tapframe.app.Screen
@@ -117,7 +119,6 @@ fun TapFrameApp(
     onPickPhoto: () -> Unit,
     onOpenLab: () -> Unit,
     onImportModels: () -> Unit,
-    onOpenUrl: (String) -> Unit,
 ) {
     val title = when (vm.screen) {
         Screen.HOME -> "TapFrame"
@@ -162,7 +163,7 @@ fun TapFrameApp(
                 Screen.SETTINGS -> SettingsScreen(vm, onOpenLab)
                 Screen.CALIBRATE -> CalibrationScreen(vm)
                 Screen.ADVANCED -> AdvancedScreen(vm)
-                Screen.MODELS -> ModelsScreen(vm, onImportModels, onOpenUrl)
+                Screen.MODELS -> ModelsScreen(vm, onImportModels)
             }
             vm.busyMessage?.let { Busy(it) }
         }
@@ -494,9 +495,10 @@ private fun SettingsScreen(vm: AppViewModel, onOpenLab: () -> Unit) {
             ListItem(
                 headlineContent = { Text("Privacy") },
                 supportingContent = { Text(
-                    "TapFrame has no internet permission: Android does not let it reach the network at all. " +
-                        "It has no accounts, analytics or ads. Photos you pick stay on this phone; sent images " +
-                        "are kept in the app's private storage so you can send them again.",
+                    "TapFrame goes online only when you tap Download under AI styles, to fetch those model files " +
+                        "from their official sources; nothing is ever uploaded. It has no accounts, analytics or ads. " +
+                        "Photos you pick stay on this phone and are processed on it; sent images are kept in the " +
+                        "app's private storage so you can send them again.",
                 ) },
             )
             ListItem(
@@ -646,26 +648,24 @@ private fun SwitchRow(label: String, detail: String, checked: Boolean, onChange:
 // ---- Downloadable AI styles -------------------------------------------------------------------
 
 /**
- * Model manager. TapFrame has no internet permission, so "Download" opens the official file in the
- * browser; "Import" copies picked files in, keeping only those whose SHA-256 matches the catalog.
+ * Model manager: downloads catalog files with Android's download manager (or imports files the user
+ * got elsewhere), keeping only those whose SHA-256 matches the catalog.
  */
 @Composable
-private fun ModelsScreen(vm: AppViewModel, onImport: () -> Unit, onOpenUrl: (String) -> Unit) {
+private fun ModelsScreen(vm: AppViewModel, onImport: () -> Unit) {
     var confirmDelete by remember { mutableStateOf<Catalog.Pack?>(null) }
     var refresh by remember { mutableStateOf(0) }
     LaunchedEffect(vm.aiStyles) { refresh++ }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text(
-                "TapFrame can't use the internet. Tap Download to get a file from its official source in your browser, " +
-                    "then Import to add the downloaded files. Pick several at once, in any order: each file is checked " +
-                    "against its published fingerprint, and anything else is rejected. Afterwards you can delete the " +
-                    "copies in your Downloads folder.",
+                "Download a pack to add its styles. Files come straight from their official sources (GitHub, ModelScope, " +
+                    "Hugging Face) and each is checked against its published fingerprint before it's kept. Downloads " +
+                    "continue in the background; progress also shows in your notifications.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Spacer(Modifier.height(12.dp))
-            Button(onClick = onImport, enabled = !vm.importing, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Import downloaded files")
+            TextButton(onClick = onImport, enabled = !vm.importing) {
+                Icon(Icons.Filled.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Import files you downloaded yourself")
             }
             if (vm.importing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             vm.importStatus?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall) }
@@ -685,6 +685,17 @@ private fun ModelsScreen(vm: AppViewModel, onImport: () -> Unit, onOpenUrl: (Str
                     if (ready.isNotEmpty()) Text("Ready: " + ready.joinToString { it.label }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Text(pack.license, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
+                    val pending = pack.files.filter { vm.downloadStatus[it.name] is ModelDownloads.Status.Running }
+                    val missing = pack.files.filterNot { vm.models.has(it) }
+                    if (pending.isNotEmpty()) {
+                        OutlinedButton(onClick = { vm.cancelDownloads(pack) }, Modifier.fillMaxWidth()) { Text("Cancel downloads") }
+                    } else if (missing.isNotEmpty()) {
+                        Button(onClick = { vm.downloadPack(pack) }, Modifier.fillMaxWidth()) {
+                            Icon(Icons.Filled.Download, null); Spacer(Modifier.width(8.dp))
+                            Text(if (missing.size == pack.files.size) "Download all (${megabytes(pack.size)})" else "Download the rest (${megabytes(missing.sumOf { it.size })})")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     for (file in pack.files) {
                         val has = remember(refresh, file.name) { vm.models.has(file) }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -692,11 +703,20 @@ private fun ModelsScreen(vm: AppViewModel, onImport: () -> Unit, onOpenUrl: (Str
                                 Text(file.name, style = MaterialTheme.typography.bodyMedium)
                                 Text(megabytes(file.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (has) Icon(Icons.Filled.CheckCircle, "Imported", tint = MaterialTheme.colorScheme.primary)
-                            else TextButton(onClick = { onOpenUrl(file.url) }) { Text("Download") }
+                            when (val st = vm.downloadStatus[file.name]) {
+                                is ModelDownloads.Status.Running if !has -> Text(
+                                    st.fraction?.let { "${(it * 100).toInt()}%" } ?: if (st.waiting) "Waiting…" else "Starting…",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                else -> if (has) Icon(Icons.Filled.CheckCircle, "Ready", tint = MaterialTheme.colorScheme.primary)
+                                else TextButton(onClick = { vm.download(file) }) { Text("Download") }
+                            }
+                        }
+                        (vm.downloadStatus[file.name] as? ModelDownloads.Status.Running)?.fraction?.takeIf { !has }?.let {
+                            LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
                         }
                     }
-                    if (installed > 0) TextButton(onClick = { confirmDelete = pack }) {
+                    if (installed > 0 && pending.isEmpty()) TextButton(onClick = { confirmDelete = pack }) {
                         Icon(Icons.Filled.Delete, null); Spacer(Modifier.width(4.dp)); Text("Delete imported files")
                     }
                 }
