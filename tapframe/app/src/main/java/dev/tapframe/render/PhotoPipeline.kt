@@ -2,6 +2,7 @@ package dev.tapframe.render
 
 import dev.tapframe.protocol.Frame
 import dev.tapframe.protocol.Ink
+import kotlin.math.floor
 
 /**
  * Photo -> pixel codes. The card is viewed in portrait (304 x 400) while the panel buffer is
@@ -28,6 +29,12 @@ object PhotoPipeline {
         return Crop((w - PORTRAIT_W * scale) / 2, (h - PORTRAIT_H * scale) / 2, PORTRAIT_W * scale, PORTRAIT_H * scale)
     }
 
+    /** The smallest centered crop with the portrait aspect that holds the whole w x h image (white bars). */
+    fun fitWhole(w: Int, h: Int): Crop {
+        val scale = maxOf(w.toFloat() / PORTRAIT_W, h.toFloat() / PORTRAIT_H)
+        return Crop((w - PORTRAIT_W * scale) / 2, (h - PORTRAIT_H * scale) / 2, PORTRAIT_W * scale, PORTRAIT_H * scale)
+    }
+
     /**
      * Scales the [crop] of [argb] (w x h) to 304 x 400: box filter in linear light, or nearest
      * neighbour ([nearest]) to keep pixel art crisp. Areas outside the image are white.
@@ -43,11 +50,13 @@ object PhotoPipeline {
         return IntArray(outW * outH) { i ->
             val ox = i % outW; val oy = i / outW
             if (nearest) {
-                val x = (crop.left + (ox + 0.5f) * sx).toInt()
-                val y = (crop.top + (oy + 0.5f) * sy).toInt()
+                val x = floor(crop.left + (ox + 0.5f) * sx).toInt()
+                val y = floor(crop.top + (oy + 0.5f) * sy).toInt()
                 return@IntArray if (x in 0 until w && y in 0 until h) argb[y * w + x] and 0xFFFFFF else 0xFFFFFF
             }
             val fx0 = crop.left + ox * sx; val fy0 = crop.top + oy * sy
+            // Entirely outside the image (letterbox bars when fitting the whole photo): white.
+            if (fx0 + sx <= 0f || fy0 + sy <= 0f || fx0 >= w || fy0 >= h) return@IntArray 0xFFFFFF
             val x0 = fx0.toInt().coerceIn(0, w); val x1 = maxOf(x0 + 1, (fx0 + sx).toInt()).coerceIn(0, w)
             val y0 = fy0.toInt().coerceIn(0, h); val y1 = maxOf(y0 + 1, (fy0 + sy).toInt()).coerceIn(0, h)
             if (x1 <= x0 || y1 <= y0) return@IntArray 0xFFFFFF

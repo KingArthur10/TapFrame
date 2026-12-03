@@ -35,6 +35,31 @@ class PhotoPipelineTest {
     }
 
     @Test
+    fun fitWholeKeepsTheWholePhotoWithWhiteBars() {
+        // A square red photo fitted to the 304 x 400 portrait: full width, white bars top and bottom.
+        val n = 600
+        val src = IntArray(n * n) { 0xFF0000 }
+        val crop = PhotoPipeline.fitWhole(n, n)
+        assertEquals(n.toFloat(), crop.width, 0.01f)
+        for (nearest in listOf(false, true)) {
+            val out = PhotoPipeline.fitPortrait(src, n, n, nearest = nearest, crop = crop)
+            val bar = (ph - pw) / 2 // 48 rows each side
+            for (x in listOf(0, pw / 2, pw - 1)) {
+                assertEquals(0xFFFFFF, out[x])                         // top bar
+                assertEquals(0xFFFFFF, out[(bar - 2) * pw + x])
+                assertEquals(0xFFFFFF, out[(ph - 1) * pw + x])         // bottom bar
+                assertTrue(channelsClose(out[(bar + 2) * pw + x], 0xFF0000, 1))
+                assertTrue(channelsClose(out[(ph / 2) * pw + x], 0xFF0000, 1))
+            }
+        }
+        // A photo taller than the card gets bars on the left and right instead.
+        val tall = PhotoPipeline.fitPortrait(IntArray(200 * 800) { 0x0000FF }, 200, 800, crop = PhotoPipeline.fitWhole(200, 800))
+        assertEquals(0xFFFFFF, tall[(ph / 2) * pw])
+        assertEquals(0xFFFFFF, tall[(ph / 2) * pw + pw - 1])
+        assertTrue(channelsClose(tall[(ph / 2) * pw + pw / 2], 0x0000FF, 1))
+    }
+
+    @Test
     fun bufferTransposeRoundTrips() {
         val portrait = IntArray(pw * ph) { it }
         val buffer = PhotoPipeline.toBuffer(portrait)

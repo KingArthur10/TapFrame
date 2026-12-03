@@ -37,10 +37,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Send
@@ -258,11 +260,25 @@ private fun Picture(bmp: Bitmap, modifier: Modifier) {
 @Composable
 private fun CropScreen(vm: AppViewModel) {
     val bmp = vm.source ?: return
-    var zoom by remember(bmp) { mutableFloatStateOf(1f) }
+    // Zoom 1 fills the card (cropping the photo); fitZoom shows the whole photo with white bars.
+    val fitZoom = remember(bmp) {
+        val ax = CARD_ASPECT / bmp.width; val ay = 1f / bmp.height
+        minOf(ax, ay) / maxOf(ax, ay)
+    }
+    val canFit = fitZoom < 0.995f
+    // Remembered across rotations so a fitted photo stays fitted.
+    var preferFit by remember { mutableStateOf(false) }
+    var zoom by remember(bmp) { mutableFloatStateOf(if (preferFit) fitZoom else 1f) }
     var offset by remember(bmp) { mutableStateOf(Offset.Zero) }
-    var crop by remember(bmp) { mutableStateOf(PhotoPipeline.centerCrop(bmp.width, bmp.height)) }
+    var crop by remember(bmp) {
+        mutableStateOf(if (preferFit) PhotoPipeline.fitWhole(bmp.width, bmp.height) else PhotoPipeline.centerCrop(bmp.width, bmp.height))
+    }
+    val fitted = canFit && zoom <= fitZoom * 1.01f
     Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Pinch to zoom, drag to move. The frame shows the card held upright.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        Text(
+            "Pinch to zoom, drag to move. Pinch out fully, or tap Fit, to show the whole photo. The frame shows the card held upright.",
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(12.dp))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val image = remember(bmp) { bmp.asImageBitmap() }
@@ -272,11 +288,13 @@ private fun CropScreen(vm: AppViewModel) {
             ) {
                 Canvas(Modifier.fillMaxSize().pointerInput(bmp) {
                     detectTransformGestures { _, pan, z, _ ->
-                        zoom = (zoom * z).coerceIn(1f, 6f)
+                        zoom = (zoom * z).coerceIn(fitZoom, 6f)
                         offset += pan
                     }
                 }) {
-                    // Fill the frame, apply zoom, keep the image covering the frame.
+                    // Fill the frame, apply zoom; a photo smaller than the frame is centered on white,
+                    // which is what the frame shows outside the photo.
+                    drawRect(Color.White)
                     val fill = maxOf(size.width / bmp.width, size.height / bmp.height) * zoom
                     val w = bmp.width * fill; val h = bmp.height * fill
                     // Rounding can make these slightly negative when the photo exactly fits.
@@ -290,8 +308,21 @@ private fun CropScreen(vm: AppViewModel) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = vm::rotate, Modifier.fillMaxWidth()) {
-            Icon(Icons.Filled.RotateRight, null); Spacer(Modifier.width(6.dp)); Text("Rotate")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = vm::rotate, Modifier.weight(1f)) {
+                Icon(Icons.Filled.RotateRight, null); Spacer(Modifier.width(6.dp)); Text("Rotate")
+            }
+            OutlinedButton(
+                onClick = {
+                    preferFit = !fitted
+                    zoom = if (fitted) 1f else fitZoom
+                    offset = Offset.Zero
+                },
+                Modifier.weight(1f), enabled = canFit,
+            ) {
+                Icon(if (fitted) Icons.Filled.Crop else Icons.Filled.FitScreen, null); Spacer(Modifier.width(6.dp))
+                Text(if (fitted) "Fill" else "Fit")
+            }
         }
         Spacer(Modifier.height(8.dp))
         // Two equal ways forward: guided (pick from previews) or manual (sliders).
