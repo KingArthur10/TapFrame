@@ -527,7 +527,7 @@ private fun SettingsScreen(vm: AppViewModel, onOpenLab: () -> Unit) {
             ListItem(
                 headlineContent = { Text("About") },
                 supportingContent = { Text(
-                    "TapFrame 1.0 · an independent, offline app for Tapmora-style NFC e-ink frames.",
+                    "TapFrame ${dev.tapframe.BuildConfig.VERSION_NAME} (${dev.tapframe.BuildConfig.VERSION_CODE}) · an independent, offline app for Tapmora-style NFC e-ink frames.",
                 ) },
             )
         }
