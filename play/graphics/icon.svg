@@ -1,0 +1,12 @@
+<!-- Play Store icon: the launcher icon's visible 72x72 area (adaptive icon safe zone), full bleed.
+     Play adds the rounded corners itself. Source: tapframe/app/src/main/res/drawable/ic_launcher_foreground.xml -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
+  <rect x="18" y="18" width="72" height="72" fill="#F3EFE6"/>
+  <path fill="#FFFFFF" stroke="#3A3446" stroke-width="3" d="M38,27 h32 a4,4 0 0 1 4,4 v46 a4,4 0 0 1 -4,4 h-32 a4,4 0 0 1 -4,-4 v-46 a4,4 0 0 1 4,-4 z"/>
+  <path fill="#504557" d="M42,35 h11 v11 h-11 z"/>
+  <path fill="#AF4341" d="M55,35 h11 v11 h-11 z"/>
+  <path fill="#FFCD68" d="M42,48 h11 v11 h-11 z"/>
+  <path fill="#0F5890" d="M55,48 h11 v11 h-11 z"/>
+  <path fill="#3D5346" d="M42,61 h11 v11 h-11 z"/>
+  <path fill="#D9D4DD" d="M55,61 h11 v11 h-11 z"/>
+</svg>

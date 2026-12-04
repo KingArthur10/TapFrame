@@ -1,0 +1,20 @@
+<!-- Play Store feature graphic, 1024x500. Key content stays inside the central area because Play may crop the edges. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <rect width="1024" height="500" fill="#F3EFE6"/>
+  <!-- The card, as in the icon, tilted slightly -->
+  <g transform="translate(800 250) rotate(6) translate(-120 -160)">
+    <rect x="6" y="10" width="240" height="320" rx="22" fill="#3A3446" opacity="0.12"/>
+    <rect x="0" y="0" width="240" height="320" rx="22" fill="#FFFFFF" stroke="#3A3446" stroke-width="9"/>
+    <rect x="30" y="40" width="85" height="80" fill="#504557"/>
+    <rect x="125" y="40" width="85" height="80" fill="#AF4341"/>
+    <rect x="30" y="130" width="85" height="80" fill="#FFCD68"/>
+    <rect x="125" y="130" width="85" height="80" fill="#0F5890"/>
+    <rect x="30" y="220" width="85" height="80" fill="#3D5346"/>
+    <rect x="125" y="220" width="85" height="80" fill="#D9D4DD"/>
+  </g>
+  <g font-family="Inter" fill="#3A3446">
+    <text x="76" y="215" font-size="84" font-weight="800" letter-spacing="-2">TapFrame</text>
+    <text x="80" y="272" font-size="30" font-weight="500">Your photos on an NFC e-ink frame.</text>
+    <text x="80" y="316" font-size="30" font-weight="500" fill="#6B6475">Offline. No account. No ads.</text>
+  </g>
+</svg>
