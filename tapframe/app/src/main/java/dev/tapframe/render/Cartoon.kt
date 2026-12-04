@@ -8,9 +8,7 @@ import kotlin.math.roundToInt
  * plus inked outlines, which suit a six-color panel far better than photographic gradients.
  *
  * Classic mode: edge-preserving smoothing (iterated guided filter on each OKLab channel, guided by
- * lightness), then lightness posterized into a few cel-shading bands. AI mode receives an already
- * cartoonized image (see the app's CartoonModel) and skips straight to the bands. Outlines come
- * from XDoG (eXtended Difference of Gaussians) on lightness and are drawn in black ink after
+ * lightness), then lightness posterized into a few cel-shading bands. Outlines come from XDoG (eXtended Difference of Gaussians) on lightness and are drawn in black ink after
  * the colors are chosen.
  */
 object Cartoon {
@@ -20,15 +18,14 @@ object Cartoon {
     class Result(val rgb: IntArray, val outline: BooleanArray)
 
     /**
-     * @param smooth whether to run the edge-preserving smoothing (classic mode).
      * @param outline outline strength: 0 = none, 1 = normal, up to 3 = heavy.
      */
-    fun stylize(rgb: IntArray, w: Int, h: Int, smooth: Boolean, outline: Float): Result {
+    fun stylize(rgb: IntArray, w: Int, h: Int, outline: Float): Result {
         val labs = Array(rgb.size) { OkLab.fromLinear(Srgb.toLinear(rgb[it])) }
         var l = FloatArray(rgb.size) { labs[it][0] }
         var a = FloatArray(rgb.size) { labs[it][1] }
         var b = FloatArray(rgb.size) { labs[it][2] }
-        if (smooth) repeat(2) {
+        repeat(2) {
             a = guided(l, a, w, h)
             b = guided(l, b, w, h)
             l = LocalToneMap.guidedFilter(l, w, h, r = 4, eps = 0.003f)

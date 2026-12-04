@@ -20,16 +20,9 @@ class Exam(
     /** Starting settings per content type (defaults or the user's saved profile). */
     private val profile: (ContentType) -> Settings,
     private val random: Random = Random.Default,
-    /** Downloaded AI styles (id, label): each is listed after the bundled AI cartoon. */
-    private val aiStyles: List<Pair<String, String>> = emptyList(),
 ) {
-    /** The style list's entries: one per content type, plus one per downloaded AI style. */
-    private val entries: List<Triple<ContentType, Settings, String>> = ranking.flatMap { t ->
-        val base = profile(t)
-        if (t == ContentType.CARTOON_AI) listOf(Triple(t, base.copy(aiStyle = Settings.WHITEBOX), t.label)) +
-            aiStyles.map { (id, label) -> Triple(t, base.copy(aiStyle = id), "AI style: $label") }
-        else listOf(Triple(t, base, t.label))
-    }
+    /** The style list's entries: one per content type. */
+    private val entries: List<Triple<ContentType, Settings, String>> = ranking.map { t -> Triple(t, profile(t), t.label) }
 
 
     sealed class Step {

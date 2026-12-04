@@ -71,13 +71,11 @@ object PhotoPipeline {
     }
 
     /**
-     * Cartoon: stylize (classic smoothing, or the AI model's output in [aiCartoon]), map onto the
-     * measured inks (flat with Method.NONE, otherwise dithered), then stamp outlines in black ink.
+     * Cartoon: stylize, map onto the measured inks (flat with Method.NONE, otherwise dithered), then
+     * stamp outlines in black ink.
      */
-    private fun renderCartoon(fitted: IntArray, settings: Settings, aiCartoon: IntArray?): ByteArray {
-        val ai = settings.effect == Effect.AI_CARTOON
-        val input = if (ai) requireNotNull(aiCartoon) { "AI cartoon image missing" } else fitted
-        val styled = Cartoon.stylize(GamutMap.MEASURED.enrich(Adjust.apply(input, settings), settings.inkDepths), PORTRAIT_W, PORTRAIT_H, smooth = !ai, outline = settings.detail)
+    private fun renderCartoon(fitted: IntArray, settings: Settings): ByteArray {
+        val styled = Cartoon.stylize(GamutMap.MEASURED.enrich(Adjust.apply(fitted, settings), settings.inkDepths), PORTRAIT_W, PORTRAIT_H, outline = settings.detail)
         val mapped = LocalToneMap.apply(styled.rgb, PORTRAIT_W, PORTRAIT_H, 1f, 1f, emptyList())
             .let { if (settings.keepHue) GamutMap.MEASURED.apply(it) else it }
         val diffusion = settings.method in setOf(Dither.Method.FLOYD_STEINBERG, Dither.Method.STUCKI, Dither.Method.ATKINSON)
@@ -99,8 +97,8 @@ object PhotoPipeline {
      * Fitted portrait photo + settings -> pixel codes in buffer order, ready for [Frame.packPixels].
      * [faces] (portrait coordinates) let the local tone map go easy on skin.
      */
-    fun render(fitted: IntArray, settings: Settings, faces: List<Face> = emptyList(), aiCartoon: IntArray? = null): ByteArray {
-        if (settings.effect != Effect.NONE) return renderCartoon(fitted, settings, aiCartoon)
+    fun render(fitted: IntArray, settings: Settings, faces: List<Face> = emptyList()): ByteArray {
+        if (settings.effect != Effect.NONE) return renderCartoon(fitted, settings)
         // Ink depths work on the photo's own colors, before tone mapping and hue keeping reduce them.
         val adjusted = GamutMap.MEASURED.enrich(Adjust.apply(fitted, settings), settings.inkDepths)
         val tone = settings.tone

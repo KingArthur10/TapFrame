@@ -36,7 +36,7 @@ class Profiles(context: Context) {
                 highlights = f.getOrNull(8)?.toFloat() ?: 0f,
                 shadows = f.getOrNull(9)?.toFloat() ?: 0f,
                 hue = f.getOrNull(10)?.toFloat() ?: 0f,
-                aiStyle = f.getOrNull(11) ?: fallback.aiStyle,
+                // f[11] held the removed AI style; kept as a placeholder so older saves still load.
                 blueDepth = f.getOrNull(12)?.toFloat() ?: fallback.blueDepth,
                 redDepth = f.getOrNull(13)?.toFloat() ?: fallback.redDepth,
                 yellowDepth = f.getOrNull(14)?.toFloat() ?: fallback.yellowDepth,
@@ -46,7 +46,7 @@ class Profiles(context: Context) {
     }
 
     private fun save(key: String, s: Settings) {
-        prefs.edit().putString(key, "${s.tone.name},${s.method.name},${s.brightness},${s.contrast},${s.saturation},${s.detail},${s.nearest},${s.keepHue},${s.highlights},${s.shadows},${s.hue},${s.aiStyle},${s.blueDepth},${s.redDepth},${s.yellowDepth},${s.greenDepth}").apply()
+        prefs.edit().putString(key, "${s.tone.name},${s.method.name},${s.brightness},${s.contrast},${s.saturation},${s.detail},${s.nearest},${s.keepHue},${s.highlights},${s.shadows},${s.hue},-,${s.blueDepth},${s.redDepth},${s.yellowDepth},${s.greenDepth}").apply()
     }
 
     fun reset() = prefs.edit().clear().apply()

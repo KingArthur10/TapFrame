@@ -39,9 +39,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.RotateRight
@@ -95,8 +93,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import dev.tapframe.ai.Catalog
-import dev.tapframe.ai.ModelDownloads
 import dev.tapframe.app.AppViewModel
 import dev.tapframe.app.HistoryItem
 import dev.tapframe.app.Screen
@@ -121,7 +117,6 @@ fun TapFrameApp(
     nfcEnabled: () -> Boolean,
     onPickPhoto: () -> Unit,
     onOpenLab: () -> Unit,
-    onImportModels: () -> Unit,
 ) {
     val title = when (vm.screen) {
         Screen.HOME -> "TapFrame"
@@ -135,7 +130,6 @@ fun TapFrameApp(
         Screen.SETTINGS -> "Settings"
         Screen.CALIBRATE -> "Match preview to frame"
         Screen.ADVANCED -> "Edit manually"
-        Screen.MODELS -> "AI styles"
         Screen.TEXT -> "Add text"
     }
     Scaffold(
@@ -167,7 +161,6 @@ fun TapFrameApp(
                 Screen.SETTINGS -> SettingsScreen(vm, onOpenLab)
                 Screen.CALIBRATE -> CalibrationScreen(vm)
                 Screen.ADVANCED -> AdvancedScreen(vm)
-                Screen.MODELS -> ModelsScreen(vm, onImportModels)
                 Screen.TEXT -> TextScreen(vm)
             }
             vm.busyMessage?.let { Busy(it) }
@@ -443,7 +436,6 @@ private fun caption(s: Settings, current: Settings?): String = when {
     s.detail != current.detail -> if (s.detail > current.detail) "More detail" else "Less detail"
     s.saturation != current.saturation -> if (s.saturation > current.saturation) "More color" else "Less color"
     s.keepHue != current.keepHue -> if (s.keepHue) "True hues" else "Bolder hues"
-    s.aiStyle != current.aiStyle -> "Other AI style"
     s.blueDepth != current.blueDepth -> if (s.blueDepth > current.blueDepth) "Deeper blues" else "Lighter blues"
     s.inkDepths.contentEquals(current.inkDepths).not() -> "Other ink depth"
     else -> "Current"
@@ -504,15 +496,6 @@ private fun SettingsScreen(vm: AppViewModel, onOpenLab: () -> Unit) {
             )
             HorizontalDivider()
             ListItem(
-                headlineContent = { Text("AI styles") },
-                supportingContent = { Text(
-                    if (vm.aiStyles.isEmpty()) "Download extra cartoon and painting styles (AnimeGAN, DCT-Net, SD-Turbo)."
-                    else "${vm.aiStyles.size} downloaded style${if (vm.aiStyles.size > 1) "s" else ""} ready. Tap to manage.",
-                ) },
-                modifier = Modifier.clickable(onClick = vm::openModels),
-            )
-            HorizontalDivider()
-            ListItem(
                 headlineContent = { Text("Match preview to frame") },
                 supportingContent = { Text(
                     if (vm.look.isIdentity) "Adjust how previews look so they match your frame in your light."
@@ -536,18 +519,15 @@ private fun SettingsScreen(vm: AppViewModel, onOpenLab: () -> Unit) {
             ListItem(
                 headlineContent = { Text("Privacy") },
                 supportingContent = { Text(
-                    "TapFrame goes online only when you tap Download under AI styles, to fetch those model files " +
-                        "from their official sources; nothing is ever uploaded. It has no accounts, analytics or ads. " +
-                        "Photos you pick stay on this phone and are processed on it; sent images are kept in the " +
-                        "app's private storage so you can send them again.",
+                    "TapFrame has no internet permission: Android does not let it reach the network at all. " +
+                        "It has no accounts, analytics or ads. Photos you pick stay on this phone; sent images " +
+                        "are kept in the app's private storage so you can send them again.",
                 ) },
             )
             ListItem(
                 headlineContent = { Text("About") },
                 supportingContent = { Text(
-                    "TapFrame 1.0 · an independent, offline app for Tapmora-style NFC e-ink frames.\n" +
-                        "The AI cartoon style uses White-box Cartoonization (Wang & Yu, CVPR 2020), " +
-                        "CC BY-NC-SA 4.0: non-commercial use only.",
+                    "TapFrame 1.0 · an independent, offline app for Tapmora-style NFC e-ink frames.",
                 ) },
             )
         }
@@ -599,17 +579,7 @@ private fun AdvancedScreen(vm: AppViewModel) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(Modifier.weight(1.1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            val styles = listOf(
-                "Photo" to (Effect.NONE to Settings.WHITEBOX),
-                "Cartoon" to (Effect.CARTOON to Settings.WHITEBOX),
-                "Cartoon (AI)" to (Effect.AI_CARTOON to Settings.WHITEBOX),
-            ) + vm.aiStyles.map { "AI: ${it.label}" to (Effect.AI_CARTOON to it.id) }
-            val selected = s.effect to (if (s.effect == Effect.AI_CARTOON) s.aiStyle else Settings.WHITEBOX)
-            ChipRow("Style", styles, selected) { (effect, ai) -> set(s.copy(effect = effect, aiStyle = ai)) }
-            if (vm.aiStyles.isEmpty()) Text(
-                "More AI styles can be downloaded in Settings → AI styles.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            ChipRow("Style", listOf("Photo" to Effect.NONE, "Cartoon" to Effect.CARTOON), s.effect) { set(s.copy(effect = it)) }
             if (photo) ChipRow("Tone mapping", ToneMap.entries.map { it.label to it }, s.tone) { set(s.copy(tone = it)) }
             ChipRow("Dithering", Dither.Method.entries.map { it.label to it }, s.method) { set(s.copy(method = it)) }
             LabeledSlider("Brightness", s.brightness, Settings.BRIGHTNESS, "%+.2f") { set(s.copy(brightness = it)) }
@@ -690,98 +660,6 @@ private fun SwitchRow(label: String, detail: String, checked: Boolean, onChange:
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
-
-// ---- Downloadable AI styles -------------------------------------------------------------------
-
-/**
- * Model manager: downloads catalog files with Android's download manager (or imports files the user
- * got elsewhere), keeping only those whose SHA-256 matches the catalog.
- */
-@Composable
-private fun ModelsScreen(vm: AppViewModel, onImport: () -> Unit) {
-    var confirmDelete by remember { mutableStateOf<Catalog.Pack?>(null) }
-    var refresh by remember { mutableStateOf(0) }
-    LaunchedEffect(vm.aiStyles) { refresh++ }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Text(
-                "Download a pack to add its styles. Files come straight from their official sources (GitHub, ModelScope, " +
-                    "Hugging Face) and each is checked against its published fingerprint before it's kept. Downloads " +
-                    "continue in the background; progress also shows in your notifications.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onClick = onImport, enabled = !vm.importing) {
-                Icon(Icons.Filled.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Import files you downloaded yourself")
-            }
-            if (vm.importing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            vm.importStatus?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall) }
-        }
-        for (pack in Catalog.packs) item(key = pack.id) {
-            val installed = remember(refresh, pack.id) { vm.models.installedCount(pack) }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(pack.title, style = MaterialTheme.typography.titleMedium)
-                    Text(pack.summary, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "${megabytes(pack.size)} · $installed of ${pack.files.size} files imported",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    val ready = vm.aiStyles.filter { it.pack == pack }
-                    if (ready.isNotEmpty()) Text("Ready: " + ready.joinToString { it.label }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(pack.license, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    val pending = pack.files.filter { vm.downloadStatus[it.name] is ModelDownloads.Status.Running }
-                    val missing = pack.files.filterNot { vm.models.has(it) }
-                    if (pending.isNotEmpty()) {
-                        OutlinedButton(onClick = { vm.cancelDownloads(pack) }, Modifier.fillMaxWidth()) { Text("Cancel downloads") }
-                    } else if (missing.isNotEmpty()) {
-                        Button(onClick = { vm.downloadPack(pack) }, Modifier.fillMaxWidth()) {
-                            Icon(Icons.Filled.Download, null); Spacer(Modifier.width(8.dp))
-                            Text(if (missing.size == pack.files.size) "Download all (${megabytes(pack.size)})" else "Download the rest (${megabytes(missing.sumOf { it.size })})")
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    for (file in pack.files) {
-                        val has = remember(refresh, file.name) { vm.models.has(file) }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(file.name, style = MaterialTheme.typography.bodyMedium)
-                                Text(megabytes(file.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            when (val st = vm.downloadStatus[file.name]) {
-                                is ModelDownloads.Status.Running if !has -> Text(
-                                    st.fraction?.let { "${(it * 100).toInt()}%" } ?: if (st.waiting) "Waiting…" else "Starting…",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                                else -> if (has) Icon(Icons.Filled.CheckCircle, "Ready", tint = MaterialTheme.colorScheme.primary)
-                                else TextButton(onClick = { vm.download(file) }) { Text("Download") }
-                            }
-                        }
-                        (vm.downloadStatus[file.name] as? ModelDownloads.Status.Running)?.fraction?.takeIf { !has }?.let {
-                            LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
-                        }
-                    }
-                    if (installed > 0 && pending.isEmpty()) TextButton(onClick = { confirmDelete = pack }) {
-                        Icon(Icons.Filled.Delete, null); Spacer(Modifier.width(4.dp)); Text("Delete imported files")
-                    }
-                }
-            }
-        }
-    }
-    confirmDelete?.let { pack ->
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete ${pack.title}?") },
-            text = { Text("Frees ${megabytes(vm.models.used(pack))}. You can import the files again later.") },
-            confirmButton = { TextButton(onClick = { vm.deletePack(pack); confirmDelete = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
-        )
-    }
-}
-
-private fun megabytes(bytes: Long): String =
-    if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "%.0f MB".format(maxOf(1.0, bytes / 1e6))
 
 // ---- Preview calibration -----------------------------------------------------------------------
 

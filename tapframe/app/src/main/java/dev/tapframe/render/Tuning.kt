@@ -22,7 +22,7 @@ enum class ToneMap(val label: String, val baseContrast: Float, val detailGain: F
 }
 
 /** Optional stylization before dithering. */
-enum class Effect { NONE, CARTOON, AI_CARTOON }
+enum class Effect { NONE, CARTOON }
 
 /** Everything the user can tune for one photo. */
 data class Settings(
@@ -52,8 +52,6 @@ data class Settings(
     val shadows: Float = 0f,
     /** Rotates every hue by this many degrees. Range [HUE]. */
     val hue: Float = 0f,
-    /** With [Effect.AI_CARTOON]: which model, [WHITEBOX] (bundled) or a downloaded style's id. */
-    val aiStyle: String = WHITEBOX,
     /**
      * Blue depth: prints blues darker so they use more solid blue ink and read blue (skies; see
      * [GamutMap.enrich]). 0 = off. Range [BLUE_DEPTH] (also for the other depths).
@@ -68,8 +66,6 @@ data class Settings(
     val inkDepths: FloatArray get() = floatArrayOf(redDepth, yellowDepth, greenDepth, blueDepth)
 
     companion object {
-        /** The bundled White-box Cartoonization model. */
-        const val WHITEBOX = "whitebox"
         val BRIGHTNESS = -0.3f..0.3f
         val CONTRAST = -0.5f..1.5f
         val SATURATION = 0.6f..2.0f
@@ -107,11 +103,6 @@ enum class ContentType(val label: String, val candidates: List<Dither.Method>, v
         "Cartoon",
         listOf(Dither.Method.NONE, Dither.Method.BLUE_NOISE, Dither.Method.BAYER, Dither.Method.FLOYD_STEINBERG),
         Settings(Dither.Method.NONE, effect = Effect.CARTOON, keepHue = false),
-    ),
-    CARTOON_AI(
-        "Cartoon (AI)",
-        listOf(Dither.Method.NONE, Dither.Method.BLUE_NOISE, Dither.Method.BAYER, Dither.Method.FLOYD_STEINBERG),
-        Settings(Dither.Method.NONE, effect = Effect.AI_CARTOON, keepHue = false),
     );
 
     companion object {
@@ -131,9 +122,8 @@ enum class ContentType(val label: String, val candidates: List<Dither.Method>, v
                 GRAPHIC to (if (colors <= 48) 3f else if (colors <= 256) 1.5f else 0.2f),
                 PEOPLE to (if (faces > 0) 3.5f else 0.8f) + (if (colors > 256) 0.5f else 0f),
                 LANDSCAPE to (if (colors > 256) 2f else 0.5f),
-                // Creative styles: always offered, after the content-based guesses.
+                // Creative style: always offered, after the content-based guesses.
                 CARTOON to 0.1f,
-                CARTOON_AI to 0.05f,
             )
             return entries.sortedByDescending { score[it] }
         }
